@@ -936,6 +936,27 @@
       border-bottom: 1px solid rgba(148,163,184,0.1);
     }
 
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 6px;
+      font-size: 11.5px;
+    }
+    .spec-row {
+      background: rgba(15, 23, 42, 0.35);
+      border: 1px solid var(--glass-border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    body.theme-light .spec-row { background: rgba(255, 255, 255, 0.55); }
+    .spec-k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); font-weight: 700; }
+    .spec-v { font-family: var(--font-mono); font-size: 11px; color: var(--text-main); word-break: break-word; }
+
     /* Paint */
     .paint-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
     .paint-canvas-wrap {
@@ -1293,6 +1314,94 @@
 
       function saveVFS() { store.set('nimbus_vfs', state.vfs); }
       function saveSettings() { store.set('nimbus_settings', state.settings); }
+
+      /* ---------- Local PC / Browser Hardware Specs ---------- */
+      const BOOT_TIME = Date.now();
+
+      function formatUptime() {
+        const s = Math.max(0, Math.floor((Date.now() - BOOT_TIME) / 1000));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const sec = s % 60;
+        if (h > 0) return `${h}h ${m}m ${sec}s`;
+        if (m > 0) return `${m}m ${sec}s`;
+        return `${sec}s`;
+      }
+
+      function detectHostOS() {
+        const ua = navigator.userAgent || '';
+        const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+        if (/Windows/i.test(plat) || /Windows NT/i.test(ua)) return 'Windows (Local Host)';
+        if (/Mac/i.test(plat) || /Macintosh|Mac OS X/i.test(ua)) return 'macOS (Local Host)';
+        if (/CrOS/i.test(ua)) return 'ChromeOS (Local Host)';
+        if (/Android/i.test(ua)) return 'Android (Local Host)';
+        if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS / iPadOS (Local Host)';
+        if (/Linux/i.test(plat) || /Linux/i.test(ua)) return 'Linux (Local Host)';
+        return plat || 'Unknown Host OS';
+      }
+
+      function detectBrowser() {
+        const ua = navigator.userAgent || '';
+        let m;
+        if ((m = ua.match(/Edg\/([0-9.]+)/))) return `Edge ${m[1]}`;
+        if ((m = ua.match(/OPR\/([0-9.]+)/))) return `Opera ${m[1]}`;
+        if ((m = ua.match(/Chrome\/([0-9.]+)/))) return `Chrome ${m[1]}`;
+        if ((m = ua.match(/Firefox\/([0-9.]+)/))) return `Firefox ${m[1]}`;
+        if ((m = ua.match(/Version\/([0-9.]+).*Safari/))) return `Safari ${m[1]}`;
+        return 'Browser Runtime';
+      }
+
+      function detectGPU() {
+        try {
+          const canvas = document.createElement('canvas');
+          const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+          if (!gl) return 'WebGL unavailable';
+          const ext = gl.getExtension('WEBGL_debug_renderer_info');
+          if (ext) {
+            const renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+            if (renderer) return String(renderer).replace(/^ANGLE \((.*)\)$/, '$1');
+          }
+          return gl.getParameter(gl.RENDERER) || 'Generic GPU';
+        } catch (_) {
+          return 'Blocked by browser';
+        }
+      }
+
+      function getLocalSpecs() {
+        const cores = navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} logical cores` : 'Not exposed by browser';
+        const archHint = (navigator.userAgentData && navigator.userAgentData.mobile) ? 'Mobile' : 'Desktop/Laptop';
+        const ram = navigator.deviceMemory ? `~${navigator.deviceMemory} GB (browser cap)` : 'Not exposed by browser';
+        let heap = 'N/A (non-Chromium)';
+        if (performance && performance.memory) {
+          const usedMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+          const totalMB = Math.round(performance.memory.jsHeapSizeLimit / 1048576);
+          heap = `${usedMB} MB / ${totalMB} MB limit`;
+        }
+        const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        const net = navigator.onLine
+          ? (conn ? `Online (${(conn.effectiveType || 'net').toUpperCase()}${conn.downlink ? ', ' + conn.downlink + ' Mbps' : ''})` : 'Online')
+          : 'Offline';
+        const dpr = window.devicePixelRatio ? `${window.devicePixelRatio}x` : '1x';
+        const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (_) { return 'Local'; } })();
+        return {
+          os: 'NimbusOS 1.0.1 (Browser-Native)',
+          hostOS: detectHostOS(),
+          deviceType: archHint,
+          cpu: cores,
+          cpuNote: 'Exact CPU model name hidden by browser privacy sandbox',
+          gpu: detectGPU(),
+          ram,
+          heap,
+          display: `${screen.width}×${screen.height} @ ${dpr} (${screen.colorDepth}-bit)`,
+          viewport: `${window.innerWidth}×${window.innerHeight}`,
+          browser: detectBrowser(),
+          network: net,
+          locale: `${navigator.language || 'en'} • ${tz}`,
+          touch: navigator.maxTouchPoints > 0 ? `Yes (${navigator.maxTouchPoints} pts)` : 'No / Mouse',
+          uptime: formatUptime(),
+          windows: state.windows.length
+        };
+      }
 
       /* ---------- VFS Helpers ---------- */
       function normalizePath(path, cwd = '/home/user') {
@@ -1840,7 +1949,7 @@
 
           switch (cmd) {
             case 'help':
-              print('Commands: help, ls, cd, pwd, cat, touch, mkdir, rm, echo, clear, date, whoami, uname, neofetch, open <app>, close <app>, theme <dark|light>');
+              print('Commands: help, ls, cd, pwd, cat, touch, mkdir, rm, echo, clear, date, whoami, uname, neofetch, specs, lscpu, open <app>, close <app>, theme <dark|light>');
               break;
             case 'pwd':
               print(cwd);
@@ -1849,7 +1958,7 @@
               print('user');
               break;
             case 'uname':
-              print('NimbusOS 1.0 (WebKernel JS / No-Hypervisor)');
+              print('NimbusOS 1.0.1 (WebKernel JS / No-Hypervisor)');
               break;
             case 'date':
               print(new Date().toString());
@@ -1932,14 +2041,42 @@
               } else print('Usage: theme <dark|light>', '#f59e0b');
               break;
             }
-            case 'neofetch':
+            case 'specs':
+            case 'sysinfo':
+            case 'lscpu': {
+              const sp = getLocalSpecs();
+              print('=== Local System Hardware & Runtime Specs ===', '#38bdf8');
+              print(`OS:          ${sp.os}`);
+              print(`Host OS:     ${sp.hostOS} (${sp.deviceType})`);
+              print(`CPU Cores:   ${sp.cpu}  [local PC]`, '#a5f3fc');
+              print(`CPU Note:    ${sp.cpuNote}`, '#94a3b8');
+              print(`GPU:         ${sp.gpu}`, '#a5f3fc');
+              print(`Device RAM:  ${sp.ram}`, '#a5f3fc');
+              print(`JS Heap:     ${sp.heap}`);
+              print(`Display:     ${sp.display}`);
+              print(`Viewport:    ${sp.viewport}`);
+              print(`Browser:     ${sp.browser}`);
+              print(`Network:     ${sp.network}`);
+              print(`Touch:       ${sp.touch}`);
+              print(`Locale/TZ:   ${sp.locale}`);
+              print(`Uptime:      ${sp.uptime}`);
+              print(`Open Apps:   ${sp.windows}`);
+              break;
+            }
+            case 'neofetch': {
+              const sp = getLocalSpecs();
               print(`   _____     user@nimbus`, '#38bdf8');
               print(`  / ____)    -----------`, '#38bdf8');
-              print(` | (___      OS: NimbusOS 1.0.1 (Browser-Native)`, '#818cf8');
-              print(`  \\___ \\     Virtualization: None (Pure DOM/JS)`, '#818cf8');
-              print(`  ____) |    Windows Open: ${state.windows.length}`, '#c084fc');
-              print(` (_____/     Theme: ${state.settings.theme}`, '#c084fc');
+              print(` | (___      OS: ${sp.os}`, '#818cf8');
+              print(`  \\___ \\     Host: ${sp.hostOS}`, '#818cf8');
+              print(`  ____) |    CPU: ${sp.cpu}`, '#a5f3fc');
+              print(` (_____/     GPU: ${sp.gpu}`, '#a5f3fc');
+              print(`             RAM: ${sp.ram} | Heap: ${sp.heap}`, '#c084fc');
+              print(`             Display: ${sp.display} | Viewport: ${sp.viewport}`, '#c084fc');
+              print(`             Browser: ${sp.browser} | Net: ${sp.network}`, '#94a3b8');
+              print(`             Uptime: ${sp.uptime} | Windows: ${sp.windows} | Theme: ${state.settings.theme}`, '#94a3b8');
               break;
+            }
             default:
               print(`command not found: ${cmd}. Type "help".`, '#f43f5e');
           }
@@ -2134,6 +2271,14 @@
                 <tbody class="tm-rows"></tbody>
               </table>
             </div>
+            <div class="tm-card">
+              <div class="tm-label" style="align-items:center;">
+                <span style="font-weight:700;color:var(--text-main);">Local PC Hardware & Specs</span>
+                <button class="btn tm-refresh-specs" style="padding:2px 8px;font-size:11px;">Refresh</button>
+              </div>
+              <div class="spec-grid tm-specs"></div>
+              <div style="font-size:10.5px;color:var(--text-dim);">Note: Browsers expose real logical CPU cores, GPU renderer, approximate RAM, and display info, while hiding exact CPU model names for privacy.</div>
+            </div>
           </div>
         `;
 
@@ -2181,12 +2326,36 @@
           cpuData.shift(); cpuData.push(baseCpu);
           memData.shift(); memData.push(baseMem);
           cpuVal.textContent = Math.round(baseCpu) + '%';
-          memVal.textContent = Math.round(baseMem * 4) + ' MB';
+          if (performance && performance.memory) {
+            memVal.textContent = Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB (heap)';
+          } else {
+            memVal.textContent = Math.round(baseMem * 4) + ' MB (est)';
+          }
           drawSpark(cpuC, cpuData, '#38bdf8');
           drawSpark(memC, memData, '#a78bfa');
         }
 
+        const specsGrid = body.querySelector('.tm-specs');
+        function renderSpecs() {
+          const sp = getLocalSpecs();
+          const items = [
+            ['CPU Threads', sp.cpu],
+            ['GPU Renderer', sp.gpu],
+            ['Device RAM', sp.ram],
+            ['JS Heap Used', sp.heap],
+            ['Host OS', sp.hostOS],
+            ['Display', sp.display],
+            ['Browser', sp.browser],
+            ['Network', sp.network],
+            ['Locale / TZ', sp.locale],
+            ['OS Uptime', sp.uptime]
+          ];
+          specsGrid.innerHTML = items.map(([k, v]) => `<div class="spec-row"><span class="spec-k">${k}</span><span class="spec-v">${v}</span></div>`).join('');
+        }
+        body.querySelector('.tm-refresh-specs').addEventListener('click', renderSpecs);
+
         renderRows();
+        renderSpecs();
         tick();
         const timer = setInterval(tick, 1000);
         const onWin = () => renderRows();
@@ -2311,7 +2480,8 @@
             </div>
             <div class="setting-group">
               <div class="setting-title">System & Storage</div>
-              <div style="font-size:12px;color:var(--text-muted);">NimbusOS 1.0 • Pure browser runtime (no virtualization)</div>
+              <div style="font-size:12px;color:var(--text-muted);">NimbusOS 1.0.1 • Pure browser runtime (no virtualization)</div>
+              <div class="spec-grid set-specs"></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button class="btn btn-danger" data-act="reset-vfs">Reset Virtual Files</button>
               </div>
@@ -2357,6 +2527,19 @@
           });
           accRow.appendChild(s);
         });
+
+        const setSpecs = body.querySelector('.set-specs');
+        if (setSpecs) {
+          const sp = getLocalSpecs();
+          setSpecs.innerHTML = [
+            ['Host OS', sp.hostOS],
+            ['CPU Threads', sp.cpu],
+            ['GPU Renderer', sp.gpu],
+            ['Device RAM', sp.ram],
+            ['Display', sp.display],
+            ['Browser', sp.browser]
+          ].map(([k, v]) => `<div class="spec-row"><span class="spec-k">${k}</span><span class="spec-v">${v}</span></div>`).join('');
+        }
 
         body.querySelector('[data-act="reset-vfs"]').addEventListener('click', async () => {
           const ok = await openModal({ title: 'Reset Virtual Filesystem?', desc: 'This restores default folders and sample files.', confirmText: 'Reset', danger: true });
